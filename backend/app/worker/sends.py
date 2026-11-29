@@ -19,6 +19,7 @@ from datetime import datetime, timedelta
 
 from app.models import Channel, JourneyStatus, ScheduledSend
 from app.repository.base import Repository
+from app.worker.email_sender import email_deliver, smtp_configured
 
 log = logging.getLogger("nudgeiq.worker")
 
@@ -58,6 +59,14 @@ def log_deliver(send: ScheduledSend) -> None:
     )
 
 
+def channel_deliver(send: ScheduledSend) -> None:
+    """Email goes out for real when SMTP is set up; every other case is only logged."""
+    if send.channel == Channel.EMAIL and smtp_configured():
+        email_deliver(send)
+    else:
+        log_deliver(send)
+
+
 def skip_reason(repo: Repository, send: ScheduledSend) -> str | None:
     """Why this send should not go out now, or None if it is still fine. Looks at the customer's
     current state, which may have changed since the decision was made."""
@@ -82,7 +91,7 @@ def run_due_sends(
     repo: Repository,
     now: datetime,
     *,
-    deliver: Deliver = log_deliver,
+    deliver: Deliver = channel_deliver,
     max_late: timedelta | None = None,
     batch: int = DEFAULT_BATCH,
 ) -> dict[str, int]:
