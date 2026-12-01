@@ -1,16 +1,17 @@
 """Guardrail agent: hard rules the learned policy can never override.
 
 Checks run in this order: entry rule, contact cap (all actions), then per action:
-cool-down, allowed hours and weekdays, journey window. Times are evaluated in UTC
-for now; per-customer local time is a later improvement.
+cool-down, allowed hours and weekdays, journey window. Allowed hours and weekdays are
+evaluated in IST (UTC+5:30); per-customer local time is a later improvement.
 """
 
 from collections.abc import Iterable
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 from app.models import Action, CustomerState, Guardrails, OutcomeType, parse_timing
 
+IST = timezone(timedelta(hours=5, minutes=30))  # India has no daylight saving
 
 @dataclass(frozen=True)
 class EntryResult:
@@ -91,13 +92,14 @@ class GuardrailAgent:
 
         for action in actions:
             send_at = self.send_time(state, action, now)
+            local = send_at.replace(tzinfo=send_at.tzinfo or timezone.utc).astimezone(IST)
             reason: str | None = None
             if state.last_contact_at and send_at - state.last_contact_at < cooldown:
                 reason = f"inside {r.cooldown_hours}h cool-down"
-            elif not (r.allowed_start_hour <= send_at.hour < r.allowed_end_hour):
-                reason = f"send time {send_at:%H:%M} UTC outside allowed hours"
-            elif send_at.weekday() not in r.allowed_weekdays:
-                reason = f"send day {send_at:%A} not allowed"
+            elif not (r.allowed_start_hour <= local.hour < r.allowed_end_hour):
+                reason = f"send time {local:%H:%M} IST outside allowed hours"
+            elif local.weekday() not in r.allowed_weekdays:
+                reason = f"send day {local:%A} not allowed"
             elif send_at - now > journey_end:
                 reason = f"beyond the {r.exit_after_days}-day journey window"
             if reason:

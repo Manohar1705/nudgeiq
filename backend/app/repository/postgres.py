@@ -180,11 +180,16 @@ class PostgresRepository:
         with self._lock:
             cur = self._conn.execute(
                 """INSERT INTO engine_customers
-                       (customer_id, cohort_id, cart_value, abandoned_minutes, sms_opt_in)
+                       (customer_id, cohort_id, cart_value, abandoned_minutes, sms_opt_in, signals)
                    SELECT id::text, %s::text, 0, 0,
-                          COALESCE(NULLIF(TRIM(phone_number), ''), '') <> ''
+                          COALESCE(NULLIF(TRIM(phone_number), ''), '') <> '',
+                          jsonb_build_object('first_name', first_name)
                    FROM customers
-                   ON CONFLICT (customer_id) DO NOTHING""",
+                   ON CONFLICT (customer_id) DO UPDATE
+                       SET signals = engine_customers.signals
+                                     || jsonb_build_object('first_name', EXCLUDED.signals->>'first_name')
+                       WHERE engine_customers.signals->>'first_name'
+                             IS DISTINCT FROM EXCLUDED.signals->>'first_name'""",
                 (cohort_id,),
             )
             return cur.rowcount

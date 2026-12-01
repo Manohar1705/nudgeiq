@@ -10,7 +10,7 @@
       "template_id": "t_email_bonus",
       "name": "Loyalty bonus points",
       "channel": "email",
-      "body": "Subject: Come back for bonus points on your cart\n\nHi {{name}}, finish your ${{aov}} order in the next 24 hours and we will add {{bonusPts}} points on top of your usual earn. {{link}}",
+      "body": "Subject: Come back for bonus points on your cart\n\nHi {{name}}, finish your ₹{{aov}} order in the next 24 hours and we will add {{bonusPts}} points on top of your usual earn. {{link}}",
       "offers": [
         "bonus_points"
       ]
@@ -29,7 +29,7 @@
         "free_shipping",
         "percent_off"
       ],
-      "body": "Subject: Your cart is waiting\n\nHi {{name}}, your {{topItem}} and the rest of your ${{aov}} cart are saved. {{link}}"
+      "body": "Subject: Your cart is waiting\n\nHi {{name}}, your {{topItem}} and the rest of your ₹{{aov}} cart are saved. {{link}}"
     }
   ],
   "variants": [
@@ -71,7 +71,7 @@
       "principle": "reciprocity",
       "tone": "warm",
       "status": "approved",
-      "text": "Subject: A little extra for finishing your order\n\nHi {{name}}, complete your ${{aov}} order within 24 hours and we will add {{bonusPts}} bonus points. {{link}}"
+      "text": "Subject: A little extra for finishing your order\n\nHi {{name}}, complete your ₹{{aov}} order within 24 hours and we will add {{bonusPts}} bonus points. {{link}}"
     },
     {
       "variant_id": "v_email_direct",
@@ -79,7 +79,7 @@
       "principle": "commitment",
       "tone": "authoritative",
       "status": "approved",
-      "text": "Subject: Your cart is ready\n\n{{name}}, your ${{aov}} cart is saved. Order today and earn {{bonusPts}} bonus points. {{link}}"
+      "text": "Subject: Your cart is ready\n\n{{name}}, your ₹{{aov}} cart is saved. Order today and earn {{bonusPts}} bonus points. {{link}}"
     },
     {
       "variant_id": "v_sms_stock",
@@ -103,7 +103,7 @@
       "principle": "commitment",
       "tone": "warm",
       "status": "approved",
-      "text": "Subject: Your cart is waiting\n\nHi {{name}}, your {{topItem}} and the rest of your ${{aov}} cart are saved, and your offer is applied at checkout. {{link}}"
+      "text": "Subject: Your cart is waiting\n\nHi {{name}}, your {{topItem}} and the rest of your ₹{{aov}} cart are saved, and your offer is applied at checkout. {{link}}"
     }
   ]
 }

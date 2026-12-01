@@ -64,6 +64,7 @@ from app.orchestrator import (
     uplift_by,
     uplift_summary,
 )
+from app.orchestrator.dispatch import InlineEmailDispatcher
 from app.repository import (
     InMemoryRepository,
     JsonFileRepository,
@@ -181,7 +182,7 @@ def create_app(
             )
 
     service = CampaignService(store)
-    dispatcher: ScheduledDispatcher | None = None
+    dispatcher: ScheduledDispatcher | InlineEmailDispatcher | None = None
     if scheduled_sends_enabled():
         # Fail at start-up, not at the first decision: only PostgreSQL is shared with the worker.
         if not isinstance(store, PostgresRepository):
@@ -190,6 +191,8 @@ def create_app(
                 "PostgreSQL. Set NUDGEIQ_DATABASE_URL, or turn NUDGEIQ_SCHEDULED_SENDS off."
             )
         dispatcher = ScheduledDispatcher(store)
+    elif (os.environ.get("NUDGEIQ_SEND_INLINE") or "").strip().lower() in {"1", "true", "yes", "on"}:
+        dispatcher = InlineEmailDispatcher()
     runtime = CampaignRuntime(store, service, dispatcher=dispatcher)
     runtime.reload()  # build the live campaign now so a broken one fails at start-up
 
