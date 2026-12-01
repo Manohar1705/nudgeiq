@@ -12,8 +12,8 @@ export interface Draft {
   maxContacts: number;
   windowDays: number;
   cooldownHours: number;
-  startHour: number; // 0-23 (UTC)
-  endHour: number; // 1-24 (UTC)
+  startHour: number; // 0-23 (IST)
+  endHour: number; // 1-24 (IST)
   weekdays: number[]; // Monday = 0
   rewards: Partial<Record<OutcomeType, number>>;
   templateId: string | null;
@@ -66,7 +66,7 @@ export function draftFromConfig(cfg: UseCaseConfig): Draft {
     promotionId: cfg.promotion_id ?? "",
   };
 }
-
+const DRAFT_KEY = "nudgeiq.wizard.draft";
 const Ctx = createContext<WizardValue | null>(null);
 
 export function WizardProvider({ children }: { children: ReactNode }) {
@@ -106,17 +106,30 @@ export function WizardProvider({ children }: { children: ReactNode }) {
     if (draftId) return Promise.resolve(draftId);
     if (!config) return Promise.reject(new Error("The campaign is not loaded yet."));
     if (!pending.current) {
-      const baseId = config.use_case_id.replace(/_draft_.*$/, "");
-      const baseName = config.name.replace(/(\s*\(draft\))+$/, "");
-      const newId = `${baseId}_draft_${Date.now().toString(36)}`;
-      pending.current = api
-        .cloneCampaign(config.use_case_id, newId, `${baseName} (draft)`)
-        .then((detail) => {
-          setDraftId(detail.campaign.campaign_id);
-          setDraftConfig(detail.campaign.config);
-          return detail.campaign.campaign_id;
-        })
-        .finally(() => { pending.current = null; });
+      const liveId = config.use_case_id;
+      pending.current = (async () => {
+        // Reuse the draft this tab already made from the same live campaign, if it still exists.
+        try {
+          const saved = JSON.parse(sessionStorage.getItem(DRAFT_KEY) ?? "null") as { live: string; draft: string } | null;
+          if (saved && saved.live === liveId) {
+            const list = await api.listCampaigns();
+            if (list.some((c) => c.use_case_id === saved.draft && c.status === "draft")) {
+              const cfg = await api.getCampaign(saved.draft);
+              setDraftId(saved.draft);
+              setDraftConfig(cfg);
+              return saved.draft;
+            }
+          }
+        } catch { /* fall through and make a new draft */ }
+        const baseId = liveId.replace(/_draft_.*$/, "");
+        const baseName = config.name.replace(/(\s*\(draft\))+$/, "");
+        const newId = `${baseId}_draft_${Date.now().toString(36)}`;
+        const detail = await api.cloneCampaign(liveId, newId, `${baseName} (draft)`);
+        setDraftId(detail.campaign.campaign_id);
+        setDraftConfig(detail.campaign.config);
+        try { sessionStorage.setItem(DRAFT_KEY, JSON.stringify({ live: liveId, draft: newId })); } catch { /* ignore */ }
+        return detail.campaign.campaign_id;
+      })().finally(() => { pending.current = null; });
     }
     return pending.current;
   }, [draftId, config]);
@@ -130,6 +143,7 @@ export function WizardProvider({ children }: { children: ReactNode }) {
   const patch = useCallback((p: Partial<Draft>) => setDraft((d) => (d ? { ...d, ...p } : d)), []);
   const reset = useCallback(() => {
     // Start over from whatever is live now (it may be the campaign that was just launched).
+    try { sessionStorage.removeItem(DRAFT_KEY); } catch { /* storage may be unavailable */ }
     setDraftId(null);
     setDraftConfig(null);
     setStep(0);

@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app import models, schemas
@@ -61,6 +62,9 @@ def delete_customer(customer_id: str, db: Session = Depends(connection.get_db)):
     db_customer = db.query(models.Customer).filter(models.Customer.id == customer_id).first()
     if db_customer is None:
         raise HTTPException(status_code=404, detail="Customer not found")
+    # The engine keeps its own copy of each customer; remove it too, so the customer stops
+    # showing in Configure, Launch and Insights. Its contacts and journeys go with it (cascade).
+    db.execute(text("DELETE FROM engine_customers WHERE customer_id = :cid"), {"cid": str(db_customer.id)})
     db.delete(db_customer)
     db.commit()
     return

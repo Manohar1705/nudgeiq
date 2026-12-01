@@ -35,6 +35,7 @@ def email_deliver(send: ScheduledSend) -> None:
     msg = EmailMessage()
     sender_name = os.environ.get("NUDGEIQ_EMAIL_FROM_NAME")
     msg["From"] = formataddr((sender_name, user)) if sender_name else user
+    msg["To"] = to
     subject, body = split_subject(send.text)
     msg["Subject"] = os.environ.get("NUDGEIQ_EMAIL_SUBJECT") or subject or DEFAULT_SUBJECT
     msg.set_content(body)

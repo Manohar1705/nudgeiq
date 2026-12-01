@@ -20,7 +20,7 @@ export default function Layout() {
       : health.data
         ? "No active campaign"
         : "Offline";
-  const list = campaigns.data ?? [];
+  const list = (campaigns.data ?? []).filter((c) => c.active);
   const activeId = list.find((c) => c.active)?.use_case_id ?? "";
 
   return (

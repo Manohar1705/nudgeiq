@@ -16,7 +16,7 @@ from typing import Any
 from pydantic import ValidationError
 
 from app.agents.candidates import generate_candidates
-from app.agents.guardrail import GuardrailAgent
+from app.agents.guardrail import IST, GuardrailAgent
 from app.agents.master import MasterAgent, bucket_for
 from app.agents.message import MessageAgent, MessageError
 from app.agents.state_agent import CustomerNotFoundError, StateAgent
@@ -290,7 +290,7 @@ class Orchestrator:
         self.dispatcher.send(decision.decision_id, state.customer_id, rendered, send_at)
         self.repo.record_contact(state.customer_id, send_at)
         channel = chosen.channel.value if chosen.channel else ""
-        decision.log("dispatch", f"{channel} send at {send_at:%Y-%m-%d %H:%M} UTC")
+        decision.log("dispatch", f"{channel} send at {send_at.astimezone(IST):%Y-%m-%d %H:%M} IST")
         return True
 
     def _save(self, decision: Decision) -> Decision:

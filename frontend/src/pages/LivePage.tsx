@@ -9,11 +9,11 @@ import { useWizard } from "../wizard/WizardContext";
 
 const STEPS = ["Load state", "Forward pass", "argmax", "Send action", "Observe response", "Compute reward", "Policy update"];
 
-// Guardrails use UTC send windows (09-21) and send time = "now" minus abandoned minutes + the timing
-// offset. Evaluating at 20:00 UTC lets the most demo customers get a legal send time.
+// Guardrails use IST send windows (09-21) and send time = "now" minus abandoned minutes + the timing
+// offset. Evaluating at 20:00 IST (14:30 UTC) lets the most demo customers get a legal send time.
 const asOf = () => {
   const d = new Date();
-  d.setUTCHours(20, 0, 0, 0);
+  d.setUTCHours(14, 30, 0, 0);
   return d.toISOString();
 };
 

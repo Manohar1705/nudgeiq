@@ -22,7 +22,7 @@ only become approved through `approve_variant`, never by saving it with status "
 
 Every change is flushed so the JSON-file repository writes it to disk.
 """
-
+import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -297,8 +297,15 @@ class CampaignService:
                     }
                 )
             )
+        # A launched draft goes live under its plain name, without the wizard's "(draft)" ending.
+        live_name = re.sub(r"(\s*\(draft\))+$", "", campaign.config.name)
         live = campaign.model_copy(
-            update={"status": CampaignStatus.ACTIVE, "activated_at": now, "updated_at": now}
+            update={
+                "status": CampaignStatus.ACTIVE,
+                "activated_at": now,
+                "updated_at": now,
+                "config": campaign.config.model_copy(update={"name": live_name}),
+            }
         )
         self._save(live)
         return live

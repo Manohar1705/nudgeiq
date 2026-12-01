@@ -51,7 +51,7 @@ export default function OptionsStep() {
         </div>
 
         <div className="card">
-          <h3 className="eyebrow">Send-time windows (UTC)</h3>
+          <h3 className="eyebrow">Send-time windows (IST)</h3>
           <div className="weekdays">
             {WEEKDAYS.map((d, i) => (
               <button

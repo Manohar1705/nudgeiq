@@ -23,6 +23,7 @@ from typing import Any, cast
 from langgraph.graph import END, START, StateGraph
 
 from app.agents.candidates import entry_check, filter_candidates, propose_actions
+from app.agents.guardrail import IST
 from app.agents.master import bucket_for
 from app.agents.message import MessageError
 from app.graph.state import GRAPH_EDGES, NODES, DecisionGraphState
@@ -142,7 +143,7 @@ def make_nodes(orch: Orchestrator) -> dict[str, Node]:
         orch.repo.save_journey(journey.model_copy(update={"nudges_sent": journey.nudges_sent + 1}))
         return {
             "nudge_sent": True,
-            "steps": [_step("dispatch", f"{channel} send at {send_at:%Y-%m-%d %H:%M} UTC")],
+            "steps": [_step("dispatch", f"{channel} send at {send_at.astimezone(IST):%Y-%m-%d %H:%M} IST")],
         }
 
     def finalize(s: DecisionGraphState) -> Update:

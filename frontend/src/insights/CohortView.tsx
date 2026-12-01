@@ -15,8 +15,8 @@ const signedPct = (x: number) => `${x >= 0 ? "+" : ""}${(x * 100).toFixed(1)}%`;
 interface Dist { title: string; sub?: string; rows: { label: string; count: number }[]; ordered?: boolean }
 
 const BANDS: [string, (v: number) => boolean][] = [
-  ["Under $25", (v) => v < 25], ["$25 to $50", (v) => v < 50], ["$50 to $100", (v) => v < 100],
-  ["$100 to $200", (v) => v < 200], ["$200 and over", () => true],
+  ["Under ₹500", (v) => v < 500], ["₹500 to ₹1,000", (v) => v < 1000], ["₹1,000 to ₹2,500", (v) => v < 2500],
+  ["₹2,500 to ₹5,000", (v) => v < 5000], ["₹5,000 and over", () => true],
 ];
 
 function tally(values: string[]): { label: string; count: number }[] {
