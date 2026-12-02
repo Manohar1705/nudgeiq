@@ -8,54 +8,49 @@ can never override, and no message is sent until a person approves it.
     ├── backend/    FastAPI service (decisions, guardrails, learning, analytics, campaigns)
     └── frontend/   React + TypeScript + Vite UI
 
+Storage is **Supabase** (hosted PostgreSQL). There is no Docker setup, no local database, and no
+in-memory or JSON-file mode: the backend connects to Supabase when it starts and will not start
+without `NUDGEIQ_DATABASE_URL`.
+
 ## Requirements
 
 - Python 3.12 or newer (use the same version on every machine)
 - Node.js 18 or newer, with npm
-- Docker with Compose v2, for the one-command setup or a local PostgreSQL
+- A Supabase project (the free plan is enough)
+- Redis, **only** if you turn on the background worker (scheduled sends or async outcomes). See
+  "Background worker" below. Not needed for the normal run.
 
-## Run everything with Docker (one command)
+## 1. Set up Supabase (once)
 
-    cp .env.example .env          # optional; every setting has a default
-    docker compose up --build
+1. Create a project at https://supabase.com and keep the database password.
+2. Open **Connect** in the project dashboard and copy the **Session pooler** connection string
+   (port `5432`). Use this one, not the direct connection (`db.<ref>.supabase.co`), which is
+   IPv6-only on many networks.
+3. Do **not** use the Transaction pooler (port `6543`). The backend keeps one long-lived
+   connection and does not turn off prepared statements, which that pooler does not support.
+4. Put it in `backend/.env` (next to `backend/.env.example`). If the password has special characters
+   (`@ : / # ?`), URL-encode them (`@` becomes `%40`).
 
-Then open:
-- UI: http://localhost:8080
-- API and docs: http://localhost:8000/docs
+        NUDGEIQ_DATABASE_URL=postgresql://postgres.<project-id>:<password>@aws-0-<region>.pooler.supabase.com:5432/postgres?sslmode=require
 
-This starts PostgreSQL, Redis, the backend, a background worker, a scheduler (`beat`) and the frontend (served by nginx,
-which forwards `/api` to the backend). Data is kept in the `nudgeiq_pg` Docker volume, so it survives
-restarts.
+The tables are created for you the first time the backend connects (`app/repository/schema.sql`,
+safe to repeat), and the first start also creates the live `target_cart` campaign. You do not need
+to run anything in the Supabase SQL editor. To create the tables and the campaigns without starting
+the server:
 
-The worker (Celery, with Redis) delivers scheduled nudges when they are due. Prove it is alive:
-
-    docker compose exec worker python -m app.worker.check     # PASS  worker celery@... answered
-
-    docker compose exec backend curl -s localhost:8000/scheduled-sends   # what is scheduled / sent
-    docker compose logs -f worker       # watch nudges go out (lines starting SEND)
-    docker compose logs -f backend      # watch the backend
-    docker compose down                 # stop, keep data
-    docker compose down -v              # stop and DELETE the database
-
-Load demo data (the first start already creates the live `target_cart` campaign):
-
-    curl -X POST http://localhost:8000/demo/seed -H "Content-Type: application/json" -d "{\"count\": 100, \"seed\": 0}"
+    cd backend
+    python -m app.repository.init_db --seed
 
 Notes:
-- To use a real free model, set `NUDGEIQ_LLM=chain` (or `groq`, `gemini`, `openrouter`), the key, and the model name in the root `.env`.
-- Change the ports with `BACKEND_PORT` and `FRONTEND_PORT` in `.env`.
-- Rebuild after code changes: `docker compose up --build`.
-- The database has no published port by default. Uncomment `ports` under `db` in
-  `docker-compose.yml` if you want to connect with `psql`.
-- `backend/docker-compose.yml` (database only, for running uvicorn by hand) uses port 5432 and
-  can clash with the full stack's database if you publish it. Run one or the other.
-- Run one backend (uvicorn) process only. The repository shares one database connection (a known
-  limit). The Celery `worker` and `beat` are separate services; the worker has its own database
-  connection. Run exactly one `beat`.
-- Change how many tasks the worker runs at once with `WORKER_CONCURRENCY` in `.env` (default 2).
-- Set a real `POSTGRES_PASSWORD` before exposing this to anyone else.
+- Never commit `backend/.env` (it is in `.gitignore`). If a real password was ever committed or
+  pasted anywhere, reset it in Supabase under Project Settings, Database.
+- Free Supabase projects pause after a period of inactivity. If the backend suddenly cannot
+  connect, open the dashboard and restore the project.
+- The tables are created in the `public` schema, which Supabase's Data API can expose. The backend
+  connects as the `postgres` role (which ignores row level security), so turning **RLS on** for
+  every table in the Table Editor costs nothing and blocks access through the public `anon` key.
 
-## Quick start without Docker (about 5 minutes, no database needed)
+## 2. Run it
 
 Open two terminals.
 
@@ -66,6 +61,7 @@ macOS / Linux:
     cd backend
     python3 -m venv venv && source venv/bin/activate
     pip install -r requirements.txt
+    cp .env.example .env          # then put your Supabase URL in it
     uvicorn app.api.main:app --reload --env-file .env
 
 Windows (PowerShell):
@@ -74,13 +70,11 @@ Windows (PowerShell):
     py -3.12 -m venv venv
     venv\Scripts\activate
     pip install -r requirements.txt
+    copy .env.example .env
     uvicorn app.api.main:app --reload --env-file .env
 
 Check: http://127.0.0.1:8000/health should answer with `"status": "ok"`; http://127.0.0.1:8000/docs lists
-every endpoint.
-
-With no settings, the backend keeps data **in memory**: restarting it forgets customers, decisions and
-drafts. See "Keeping your data" below.
+every endpoint. Run **one** uvicorn process only: the repository shares one database connection.
 
 **Terminal 2: frontend**
 
@@ -91,34 +85,26 @@ drafts. See "Keeping your data" below.
 Open http://localhost:5173. The dev server forwards `/api/*` to the backend, so no CORS setup is
 needed. If the backend is down the UI shows "Backend not reachable".
 
-**Load demo data** so every page has something to show:
+**Demo data.** The `POST /demo/seed` endpoint is switched off in `app/api/main.py` (it is commented
+out), so add customers on the **Admin** page instead. Use `POST /events` or the Live page to run
+decisions for them.
 
-    curl -X POST http://127.0.0.1:8000/demo/seed -H "Content-Type: application/json" -d "{\"count\": 100, \"seed\": 0}"
+## Your data
 
-(or run `POST /demo/seed` from `/docs`). The first start also creates the `target_cart` campaign as
-the live one, from `backend/app/config/use_cases/target_cart.json`.
-
-## Keeping your data
-
-| Want | Set before starting uvicorn |
-|---|---|
-| Nothing saved (default) | nothing |
-| A JSON file | `NUDGEIQ_DATA_FILE=data.json` |
-| PostgreSQL | `docker compose up -d`, then `NUDGEIQ_DATABASE_URL=postgresql://nudgeiq:nudgeiq@localhost:5432/nudgeiq` and `python -m app.repository.init_db` once |
-
-If both are set, PostgreSQL wins. Run the commands from `backend/`.
+Everything lives in your Supabase database, so it survives restarts. Look at it in the Supabase
+Table Editor (tables such as `engine_customers`, `decisions`, `outcomes`, `engine_campaigns`,
+`scheduled_sends`). To wipe it, truncate the tables there; there is no reset command for the live
+database.
 
 ## Environment variables
 
 Copy `backend/.env.example` to `backend/.env`, edit it, and start the server with
-`uvicorn app.api.main:app --reload --env-file .env` (uvicorn loads the file; a missing file is
-ignored). Variables already set in your shell take priority over the file. You can also just export
-them, as in the examples below.
+`uvicorn app.api.main:app --reload --env-file .env`. Variables already set in your shell take
+priority over the file. Keep real keys and passwords out of the repository.
 
 | Variable | Meaning | Default |
 |---|---|---|
-| `NUDGEIQ_DATABASE_URL` | PostgreSQL address | unset |
-| `NUDGEIQ_DATA_FILE` | JSON file for storage when no database is set | unset (memory) |
+| `NUDGEIQ_DATABASE_URL` | Supabase (PostgreSQL) address. **Required** | none, start-up fails |
 | `NUDGEIQ_LLM` | `mock`, `groq`, `gemini`, `openrouter` or `chain` | `mock` |
 | `GROQ_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY` | Free keys for the provider you pick | unset |
 | `NUDGEIQ_GROQ_MODEL` (and `_2`), `NUDGEIQ_GEMINI_MODEL`, `NUDGEIQ_OPENROUTER_MODEL` | Model names, copied from each console | unset |
@@ -126,25 +112,21 @@ them, as in the examples below.
 | `NUDGEIQ_ENGINE` | `classic` (plain Python) or `graph` (LangGraph). Same decisions | `classic` |
 | `NUDGEIQ_LOG_LEVEL` | `DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL` | `INFO` |
 | `NUDGEIQ_CORS_ORIGINS` | Comma-separated browser origins allowed to call the API directly | unset (no CORS) |
-| `NUDGEIQ_REDIS_URL` | Redis for the background worker. `redis://` or `rediss://` only; anything else stops start-up | `redis://localhost:6379/0` |
-| `NUDGEIQ_SCHEDULED_SENDS` | `1` = store nudges and let the worker deliver them at their send time. Needs PostgreSQL | off (on in docker compose) |
+| `NUDGEIQ_SEND_INLINE` | `1` = send the email straight from the API (needs the SMTP settings below). With `0`, sends are only logged | `0` (`1` in `.env.example`) |
+| `NUDGEIQ_SMTP_USER`, `NUDGEIQ_SMTP_PASSWORD` | SMTP login. For Gmail use an App Password, not your login password | unset (emails are only logged) |
+| `NUDGEIQ_SMTP_HOST`, `NUDGEIQ_SMTP_PORT` | SMTP server | `smtp.gmail.com`, `587` |
+| `NUDGEIQ_EMAIL_FROM_NAME`, `NUDGEIQ_EMAIL_SUBJECT` | Sender name and subject of the email | `NudgeIQ`, `You left something in your cart` |
+| `NUDGEIQ_SCHEDULED_SENDS` | `1` = store nudges and let the worker deliver them at their send time. Needs a worker, beat and Redis | `0` |
+| `NUDGEIQ_ASYNC_OUTCOMES` | `1` = `POST /outcomes` answers 202 and the worker learns from it. Needs a worker, beat and Redis | `0` |
+| `NUDGEIQ_REDIS_URL` | Redis for the worker. `redis://` or `rediss://` only; anything else stops start-up | `redis://localhost:6379/0` |
 | `NUDGEIQ_DISPATCH_INTERVAL_SECONDS` | How often `beat` asks for due sends (5 or more) | `30` |
 | `NUDGEIQ_SEND_MAX_LATE_MINUTES` | A send found later than this is skipped, not delivered | `120` |
+| `NUDGEIQ_OUTCOME_SWEEP_GRACE_SECONDS` | Seconds a pending outcome waits before it is queued again (60 or more) | `600` |
+| `NUDGEIQ_TEST_DSN` | Empty throwaway database for the PostgreSQL tests. **It gets wiped.** See "Tests" | unset |
 | `NUDGEIQ_TEST_REDIS` | Spare Redis database for the one test that sends a real task | unset |
-| `NUDGEIQ_TEST_DSN` | Empty throwaway database for the PostgreSQL tests (it gets wiped) | unset |
-
-Examples:
-
-    # macOS / Linux
-    export NUDGEIQ_DATABASE_URL=postgresql://nudgeiq:nudgeiq@localhost:5432/nudgeiq
-    export NUDGEIQ_LLM=groq GROQ_API_KEY=... NUDGEIQ_GROQ_MODEL=...
-
-    # Windows PowerShell
-    $env:NUDGEIQ_DATABASE_URL="postgresql://nudgeiq:nudgeiq@localhost:5432/nudgeiq"
-    $env:NUDGEIQ_LLM="groq"; $env:GROQ_API_KEY="..."; $env:NUDGEIQ_GROQ_MODEL="..."
 
 A wrong model setting (unknown provider, missing key, bad timeout) stops the server at start-up with a
-clear message; it never silently falls back to the mock. Keep real keys out of the repository.
+clear message; it never silently falls back to the mock.
 
 The frontend has its own optional `frontend/.env` (see `frontend/.env.example`):
 
@@ -158,8 +140,9 @@ The frontend has its own optional `frontend/.env` (see `frontend/.env.example`):
 | Page | What it does |
 |---|---|
 | Configure | 7-step wizard: context, cohort, rewards, options, templates, variations, launch |
-| Live | Decide for a customer, read the agent trace, simulate a reaction |
-| Insights | Action, User and Uplift analytics |
+| Live | Decide for a customer, read the agent trace, simulate a reaction (`POST /demo/respond`) |
+| Insights | Action, User and Uplift analytics (`/insights/messages`, `/insights/guardrails`) |
+| Admin | Add and manage customers, brands, products and promotions (`/api/v1/...`) |
 
 How the wizard saves:
 - Steps 1-4 only change local state.
@@ -172,22 +155,14 @@ How the wizard saves:
 - An unfinished wizard run leaves a draft behind; archive it with `POST /campaigns/{id}/archive`.
 - The cohort picked in step 1 is not saved (the campaign config has no target-cohort field).
 
-## Known gaps in the current zips
+## Known limits
 
-The frontend calls three endpoints that are **not in this backend zip**. Until they are added, the
-matching screens show an error or an empty state:
-
-| Endpoint | Screen affected |
-|---|---|
-| `POST /demo/respond` | Live page: "simulate customer reaction" |
-| `GET /insights/messages` | Insights, Action Analytics |
-| `GET /insights/guardrails` | Insights, Uplift tab: guardrail rates |
-
-Their contracts are in `frontend/API-CONTRACT-4A.md` and `frontend/API-CONTRACT-5A.md`.
-
-Other limits worth knowing: guardrail hours are checked in UTC; one campaign is live at a time;
-dispatch only logs (nothing is really sent); one shared database connection; no login, so reviewers
-are not recorded.
+- Guardrail hours are checked in UTC; one campaign is live at a time.
+- Without `NUDGEIQ_SEND_INLINE=1` and SMTP settings, "sending" only writes a log line. With them, email
+  goes out for real; SMS and push are still only logged.
+- One shared database connection, so run one backend process.
+- No login, so reviewers are not recorded.
+- `POST /demo/seed` is disabled (see "Run it").
 
 ## Decision engine: classic or LangGraph
 
@@ -278,7 +253,6 @@ Tests: `tests/test_decision_trace.py`.
 - An unexpected error returns `500 {"detail": "internal server error", "request_id": "..."}`; the
   traceback goes to the log, never to the client.
 - A lost database connection returns `503 {"detail": "database unavailable", ...}`.
-- Docker: `docker compose logs -f backend`.
 
 ## Smoke check
 
@@ -287,10 +261,9 @@ With the server running:
     cd backend
     python -m app.smoke                  # read-only: health, campaigns, decisions, uplift
     python -m app.smoke --write          # also seeds 5 demo customers and runs one decision
-    docker compose exec backend python -m app.smoke        # inside Docker
 
-It prints PASS or FAIL per check and exits with 1 if any failed. `--write` adds fake data, so do not
-use it on a database with real customers.
+It prints PASS or FAIL per check and exits with 1 if any failed. `--write` adds fake data to **your
+Supabase database**, so do not use it once you have real customers.
 
 ## Tests and checks (backend)
 
@@ -299,15 +272,26 @@ use it on a database with real customers.
     ruff check .
     mypy app
 
+`app.config.settings` needs `NUDGEIQ_DATABASE_URL` to exist when the code is imported, so set it
+(or have `backend/.env` exported) before running `pytest`.
+
+**Never point `NUDGEIQ_TEST_DSN` at your real Supabase project.** The tests wipe every table before
+each test. Create a second, empty Supabase project just for tests and use its Session pooler URL.
+
 Frontend:
 
     cd frontend
     npm run typecheck
     npm run build          # type check, then a production build into frontend/dist
 
-`npm run build` makes static files only. The `/api` proxy exists in the dev server alone, so a real
-deployment needs a reverse proxy to send `/api` to the backend. The Docker setup does this with
-`frontend/nginx.conf`.
+`npm run build` makes static files only. The `/api` proxy exists in the dev server alone, so a
+deployed frontend needs a reverse proxy (or host rewrite) in front of the backend with this rule:
+`/api/v1/*` goes to the backend **unchanged**, and every other `/api/*` goes to the backend with the
+`/api` prefix removed (`/api/campaigns` becomes `/campaigns`). That is what `vite.config.ts` does.
+The (commented-out) `frontend/nginx.conf` strips `/api` from everything, which would break the Admin
+page's `/api/v1/...` calls, so do not copy it as it is.
+
+The frontend only ever talks to the backend. It has no Supabase keys and needs none.
 
 ## Simulator and demos (no server needed)
 
@@ -318,17 +302,20 @@ deployment needs a reverse proxy to send `/api` to the backend. The Docker setup
 
 All numbers come from fake data and placeholder config. They are not real business results.
 
-## Background worker (Celery + Redis)
+## Background worker (Celery + Redis, optional)
+
+You do **not** need this to use NudgeIQ. With the defaults (`NUDGEIQ_SCHEDULED_SENDS=0`,
+`NUDGEIQ_ASYNC_OUTCOMES=0`) the API does everything itself and Redis is never touched. Turn the worker
+on only if you want nudges delivered at their scheduled time, or outcomes processed in the background.
 
 **8d-1** is the plumbing: a Redis queue, a Celery worker and a test task (`nudgeiq.ping`).
 **8d-2** uses it for scheduled sends. **8d-3b** adds a `nudgeiq.process_outcome` task that rewards and learns
-from one stored outcome. The API does not queue it yet: `POST /outcomes` still does the work itself (8d-3c). The
-shared policy the outcomes learn into is already safe for several processes (8d-3a). See `backend/README.md`,
+from one stored outcome (turned on with `NUDGEIQ_ASYNC_OUTCOMES=1`). See `backend/README.md`,
 "Outcome processing".
 
 ### How scheduled sends work
 
-With `NUDGEIQ_SCHEDULED_SENDS=1` (on in docker compose), a decision that sends a nudge does not
+With `NUDGEIQ_SCHEDULED_SENDS=1` (off by default; see below), a decision that sends a nudge does not
 "send" it. It writes a row to the `scheduled_sends` table with the message and its send time.
 `celery beat` wakes up every 30 seconds and asks the worker to deliver the rows that are due.
 
@@ -359,18 +346,24 @@ Why not Celery's built-in delayed tasks? They hold a worker slot until the time 
 would block everything behind it) and Redis re-delivers them after one hour. A table plus a
 periodic check has neither problem.
 
-### Running it without Docker
+### Running the worker
 
-You need PostgreSQL and a Redis (for example `docker run -p 6379:6379 redis:7-alpine`). In each
-terminal, set the same `NUDGEIQ_DATABASE_URL`:
+The worker and `beat` use the **same Supabase database** as the API, plus a Redis. Without Docker, get a
+Redis from one of these: a free hosted one (for example Upstash, which gives you a `rediss://` URL),
+Redis installed on your machine, or WSL on Windows. Then, in each terminal, set the same variables
+(or load the same `.env`):
 
     cd backend
-    export NUDGEIQ_DATABASE_URL=postgresql://user:password@localhost:5432/nudgeiq
+    export NUDGEIQ_DATABASE_URL=postgresql://postgres.<project-id>:<password>@aws-0-<region>.pooler.supabase.com:5432/postgres?sslmode=require
+    export NUDGEIQ_REDIS_URL=redis://localhost:6379/0     # or your rediss:// URL
     export NUDGEIQ_SCHEDULED_SENDS=1
     uvicorn app.api.main:app                                     # terminal 1
     celery -A app.worker.celery_app worker --loglevel=INFO       # terminal 2
     celery -A app.worker.celery_app beat --loglevel=INFO         # terminal 3 (exactly one)
     python -m app.worker.check                                   # PASS or FAIL
+
+Each process opens its own connection to Supabase, so on the free plan keep the worker concurrency
+low (`--concurrency=2`). On Windows, add `--pool=solo` to the `worker` command.
 
 To watch a send go out quickly, use `NUDGEIQ_DISPATCH_INTERVAL_SECONDS=5` and `/decide` with an
 `as_of` in the past plus `NUDGEIQ_SEND_MAX_LATE_MINUTES=100000` (otherwise a send due days ago is
@@ -383,35 +376,47 @@ Tasks are acknowledged **after** they finish, so a worker that dies mid-task doe
 which also means a task can run twice; the send guard above makes that safe. Messages are JSON
 only (no pickle). Task results expire after one hour.
 
-The tests need no Redis or PostgreSQL, except the ones skipped unless you set `NUDGEIQ_TEST_DSN`
-(PostgreSQL) or `NUDGEIQ_TEST_REDIS` (for example `redis://localhost:6379/15`; use a spare database
-number).
-
 ## Troubleshooting
 
 - **"Backend not reachable"**: uvicorn is not running, or `VITE_API_TARGET` is wrong.
+- **Backend stops at start-up with "database_url Field required"**: `NUDGEIQ_DATABASE_URL` is not set.
+  Start uvicorn from the `backend` folder with `--env-file .env`, or export the variable.
+- **`connection ... failed`, timeout, or "Network is unreachable"**: use the Session pooler string
+  (port 5432), not the direct `db.<ref>.supabase.co` host; check the password (URL-encode special
+  characters); and check the project is not paused.
+- **`prepared statement ... does not exist`**: you used the Transaction pooler (port 6543). Switch to
+  the Session pooler on port 5432.
+- **Connection drops after the backend has been idle**: the API answers `503 "database unavailable"`.
+  Restart uvicorn. The `keepalives` options in the example URL make this rarer.
+- **`ModuleNotFoundError: No module named 'psycopg2'` at start-up**: the Admin endpoints
+  (`/api/v1/...`) and Alembic use SQLAlchemy, which defaults to psycopg2 for a `postgresql://` address,
+  and `requirements.txt` only lists psycopg 3. Either `pip install psycopg2-binary`, or make the
+  SQLAlchemy URL `postgresql+psycopg://...`.
 - **503 "no campaign is active"**: every campaign is archived or a draft. Activate one with
   `POST /campaigns/{id}/activate` (use `{"replace_active": true}` to swap).
 - **`/decide` answers "wait: outside allowed hours"**: guardrails only allow 09:00-21:00 UTC. Pass
   `"as_of": "2026-11-02T10:00:00Z"` to pretend it is Monday morning.
 - **Many customers are never nudged**: about 10% are holdout (control) by design.
 - **Server will not start, mentions `NUDGEIQ_LLM`**: see the model settings above.
-- **Data gone after restart**: you are on in-memory storage. See "Keeping your data".
 - **Generate variants returns 502**: model call failed (bad key 401, rate limit 429, timeout). Nothing was
   stored; try again. Use `NUDGEIQ_LLM=mock` to work offline.
+- **Emails are not sent**: you need `NUDGEIQ_SEND_INLINE=1` (or the worker) plus `NUDGEIQ_SMTP_USER` and
+  `NUDGEIQ_SMTP_PASSWORD`. For Gmail, use an App Password.
 - **`check` says "could not reach Redis"**: Redis is not running, or `NUDGEIQ_REDIS_URL` points at the
-  wrong host. In Docker the host is `redis`, not `localhost`.
+  wrong host.
 - **Nudges stay `scheduled` and never go out**: no `beat` is running (it is what wakes the worker),
-  or the worker has no `NUDGEIQ_DATABASE_URL`. Check `docker compose logs beat worker`. A send whose
-  time was days ago is `skipped` as too late; that is intended.
-- **API stops with "NUDGEIQ_SCHEDULED_SENDS is on"**: scheduled sends need PostgreSQL. Set
-  `NUDGEIQ_DATABASE_URL` or turn the switch off.
+  or the worker has no `NUDGEIQ_DATABASE_URL`. A send whose time was days ago is `skipped` as too
+  late; that is intended.
+- **API stops with "NUDGEIQ_SCHEDULED_SENDS is on"**: scheduled sends need a Redis and the worker. Start
+  them or set `NUDGEIQ_SCHEDULED_SENDS=0`.
 - **`check` says "no answer ... is a worker running?"**: Redis is fine but no worker is listening on
-  the `nudgeiq` queue. Start one, or look at `docker compose logs worker`.
+  the `nudgeiq` queue. Start one.
 - **Port 8000 or 5173 busy**: `uvicorn app.api.main:app --port 8001` plus `VITE_API_TARGET=http://127.0.0.1:8001`.
 
 ## Where to read more
 
-- `backend/README.md`: models, agents, every endpoint, analytics and variant rules in detail.
+- `backend/README.md`: models, agents, every endpoint, analytics and variant rules in detail. Some of it
+  still describes the old memory, JSON-file and Docker modes.
 - `frontend/README.md`: how the UI talks to the API.
 - `frontend/API-CONTRACT-*.md`: endpoints the UI needs.
+- `docs/langgraph-design.md`: the decision graph and the variant graph.
