@@ -367,10 +367,10 @@ def test_empty_library_is_an_error(config):
 
 
 def test_channel_without_approved_variant_warns(config):
-    # config uses push, email and sms; only push is ready
+    # config uses push, email, sms, whatsapp; only push is ready
     issues = validate_library(config, lib([template()], [variant()]))
     not_ready = {i.path for i in find(issues, "channel_not_ready")}
-    assert not_ready == {"action_space.channels.email", "action_space.channels.sms"}
+    assert not_ready == {"action_space.channels.email", "action_space.channels.sms", "action_space.channels.whatsapp"}
     assert all(i.severity == Severity.WARNING for i in find(issues, "channel_not_ready"))
 
 

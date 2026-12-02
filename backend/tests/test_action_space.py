@@ -5,7 +5,7 @@ from app.config.loader import load_use_case
 def test_size_matches_config():
     cfg = load_use_case("target_cart")
     actions = build_action_list(cfg)
-    assert len(actions) == cfg.action_space.size == 72
+    assert len(actions) == cfg.action_space.size == 96
 
 
 def test_actions_unique_and_no_wait():

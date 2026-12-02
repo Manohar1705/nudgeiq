@@ -7,6 +7,7 @@ class Channel(StrEnum):
     PUSH = "push"
     EMAIL = "email"
     SMS = "sms"
+    WHATSAPP = "whatsapp"
     IN_APP = "in_app"
     WEB = "web"
     RETARGETING = "retargeting"

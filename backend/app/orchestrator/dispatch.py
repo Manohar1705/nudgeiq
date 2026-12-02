@@ -16,6 +16,7 @@ from app.models import Channel, ScheduledSend
 from app.repository.base import Repository
 from app.worker.email_sender import email_deliver, smtp_configured
 from app.worker.sms_sender import sms_configured, sms_deliver
+from app.worker.whatsapp_sender import whatsapp_configured, whatsapp_deliver
 
 log = logging.getLogger("nudgeiq.worker")
 
@@ -73,7 +74,7 @@ class ScheduledDispatcher:
 
 
 class InlineEmailDispatcher:
-    """Demo only: sends email and SMS right away from the API, with no worker or Redis.
+    """Demo only: sends email, SMS and WhatsApp right away from the API, with no worker or Redis.
     Other channels are only logged. Failures are logged, never raised."""
 
     def send(
@@ -90,7 +91,8 @@ class InlineEmailDispatcher:
         )
         email_ready = message.channel == Channel.EMAIL and smtp_configured()
         sms_ready = message.channel == Channel.SMS and sms_configured()
-        if not (email_ready or sms_ready):
+        whatsapp_ready = message.channel == Channel.WHATSAPP and whatsapp_configured()
+        if not (email_ready or sms_ready or whatsapp_ready):
             log.info("SEND (inline, not sent) decision=%s channel=%s text=%r",
                      decision_id, message.channel, message.text)
             return
@@ -101,6 +103,8 @@ class InlineEmailDispatcher:
         try:
             if item.channel == Channel.SMS:
                 sms_deliver(item)
+            elif item.channel == Channel.WHATSAPP:
+                whatsapp_deliver(item)
             else:
                 email_deliver(item)
         except Exception:

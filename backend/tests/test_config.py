@@ -21,7 +21,7 @@ def test_active_signals_only_enabled():
 
 def test_action_space_size():
     cfg = load_use_case("target_cart")
-    assert cfg.action_space.size == 4 * 3 * 3 * 2
+    assert cfg.action_space.size == 4 * 4 * 3 * 2
 
 
 def test_rewards_and_guardrails():

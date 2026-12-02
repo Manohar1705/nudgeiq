@@ -21,6 +21,7 @@ from app.models import Channel, JourneyStatus, ScheduledSend
 from app.repository.base import Repository
 from app.worker.email_sender import email_deliver, smtp_configured
 from app.worker.sms_sender import sms_configured, sms_deliver
+from app.worker.whatsapp_sender import whatsapp_configured, whatsapp_deliver
 
 log = logging.getLogger("nudgeiq.worker")
 
@@ -61,11 +62,13 @@ def log_deliver(send: ScheduledSend) -> None:
 
 
 def channel_deliver(send: ScheduledSend) -> None:
-    """Email and SMS go out for real when set up; every other case is only logged."""
+    """Email, SMS and WhatsApp go out for real when set up; every other case is only logged."""
     if send.channel == Channel.EMAIL and smtp_configured():
         email_deliver(send)
     elif send.channel == Channel.SMS and sms_configured():
         sms_deliver(send)
+    elif send.channel == Channel.WHATSAPP and whatsapp_configured():
+        whatsapp_deliver(send)
     else:
         log_deliver(send)
 
@@ -82,6 +85,8 @@ def skip_reason(repo: Repository, send: ScheduledSend) -> str | None:
         return "customer is not opted in to SMS"
     if send.channel == Channel.EMAIL and not customer.email_opt_in:
         return "customer is not opted in to email"
+    if send.channel == Channel.WHATSAPP and not customer.whatsapp_opt_in:
+        return "customer is not opted in to WhatsApp"
     if send.channel == Channel.PUSH and not customer.has_app:
         return "customer has no app for push"
     journey = repo.get_journey(send.customer_id)

@@ -114,7 +114,8 @@
     "channels": [
       "push",
       "email",
-      "sms"
+      "sms",
+      "whatsapp"
     ],
     "offers": [
       "free_shipping",
@@ -129,6 +130,7 @@
       "push": "has_app",
       "sms": "sms_opt_in",
       "email": "email_opt_in",
+      "whatsapp": "whatsapp_opt_in",
       "bonus_points": "loyalty_member",
       "loyalty_bonus": "loyalty_member",
       "card_pitch": "card_holder",

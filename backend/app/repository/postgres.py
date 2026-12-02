@@ -85,7 +85,7 @@ def _outcome_record(row: dict[str, Any]) -> OutcomeRecord:
 
 _CUSTOMER_COLUMNS = (
     "customer_id, cohort_id, cart_value, abandoned_minutes, timing_anchor_minutes, "
-    "contactable, dnd, has_app, sms_opt_in, email_opt_in, preferred_channel, "
+    "contactable, dnd, has_app, sms_opt_in, email_opt_in, whatsapp_opt_in, preferred_channel, "
     "contacts_in_window, last_contact_at, is_holdout, signals"
 )
 
@@ -139,7 +139,7 @@ class PostgresRepository:
             f"""INSERT INTO engine_customers ({_CUSTOMER_COLUMNS})
                 VALUES (%(customer_id)s, %(cohort_id)s, %(cart_value)s, %(abandoned_minutes)s,
                         %(timing_anchor_minutes)s, %(contactable)s, %(dnd)s, %(has_app)s,
-                        %(sms_opt_in)s, %(email_opt_in)s, %(preferred_channel)s,
+                        %(sms_opt_in)s, %(email_opt_in)s, %(whatsapp_opt_in)s, %(preferred_channel)s,
                         %(contacts_in_window)s, %(last_contact_at)s, %(is_holdout)s, %(signals)s)
                 ON CONFLICT (customer_id) DO UPDATE SET
                     cohort_id = EXCLUDED.cohort_id, cart_value = EXCLUDED.cart_value,
@@ -148,6 +148,7 @@ class PostgresRepository:
                     contactable = EXCLUDED.contactable, dnd = EXCLUDED.dnd,
                     has_app = EXCLUDED.has_app, sms_opt_in = EXCLUDED.sms_opt_in,
                     email_opt_in = EXCLUDED.email_opt_in,
+                    whatsapp_opt_in = EXCLUDED.whatsapp_opt_in,
                     preferred_channel = EXCLUDED.preferred_channel,
                     contacts_in_window = EXCLUDED.contacts_in_window,
                     last_contact_at = EXCLUDED.last_contact_at,

@@ -14,6 +14,7 @@ PREDICATES: dict[str, Predicate] = {
     "has_app": lambda s: s.has_app,
     "sms_opt_in": lambda s: s.sms_opt_in,
     "email_opt_in": lambda s: s.email_opt_in,
+    "whatsapp_opt_in": lambda s: s.whatsapp_opt_in,
     "loyalty_member": lambda s: s.signals.get("loyalty_tier", "none") != "none",
     "card_holder": lambda s: bool(s.signals.get("card_holder", False)),
     "pickup_available": lambda s: s.signals.get("fulfillment") in {"pickup", "drive_up"},

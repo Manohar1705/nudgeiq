@@ -188,7 +188,7 @@ CREATE TABLE IF NOT EXISTS templates (
     seq         BIGSERIAL,
     name        TEXT NOT NULL,
     channel     TEXT NOT NULL
-                CHECK (channel IN ('push', 'email', 'sms', 'in_app', 'web', 'retargeting')),
+                CHECK (channel IN ('push', 'email', 'sms', 'whatsapp', 'in_app', 'web', 'retargeting')),
     body        TEXT NOT NULL,
     offers      JSONB NOT NULL DEFAULT '[]'::jsonb,
     PRIMARY KEY (campaign_id, template_id)
@@ -238,6 +238,7 @@ CREATE TABLE IF NOT EXISTS engine_customers (
     has_app               BOOLEAN NOT NULL DEFAULT TRUE,
     sms_opt_in            BOOLEAN NOT NULL DEFAULT TRUE,
     email_opt_in          BOOLEAN NOT NULL DEFAULT TRUE,
+    whatsapp_opt_in       BOOLEAN NOT NULL DEFAULT FALSE,
     preferred_channel     TEXT,
     contacts_in_window    INTEGER NOT NULL DEFAULT 0 CHECK (contacts_in_window >= 0),
     last_contact_at       TIMESTAMPTZ,
@@ -350,3 +351,18 @@ CREATE TABLE IF NOT EXISTS policy_credits (
     points      DOUBLE PRECISION NOT NULL,
     updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- WhatsApp channel, added after the tables above first existed. These statements are safe to
+-- run on every start: they change an older database once and do nothing on a new one.
+ALTER TABLE engine_customers ADD COLUMN IF NOT EXISTS whatsapp_opt_in BOOLEAN NOT NULL DEFAULT FALSE;
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM pg_constraint
+               WHERE conname = 'templates_channel_check'
+                 AND conrelid = 'templates'::regclass
+                 AND position('whatsapp' in pg_get_constraintdef(oid)) = 0) THEN
+        ALTER TABLE templates DROP CONSTRAINT templates_channel_check;
+        ALTER TABLE templates ADD CONSTRAINT templates_channel_check
+            CHECK (channel IN ('push', 'email', 'sms', 'whatsapp', 'in_app', 'web', 'retargeting'));
+    END IF;
+END $$;

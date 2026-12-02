@@ -30,6 +30,7 @@ class CustomerState(BaseModel):
     has_app: bool = True
     sms_opt_in: bool = True
     email_opt_in: bool = True
+    whatsapp_opt_in: bool = False
     preferred_channel: Channel | None = None
     contacts_in_window: int = Field(default=0, ge=0)
     last_contact_at: datetime | None = None
