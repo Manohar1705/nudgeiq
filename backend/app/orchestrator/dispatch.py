@@ -15,6 +15,7 @@ from app.agents.message import RenderedMessage
 from app.models import Channel, ScheduledSend
 from app.repository.base import Repository
 from app.worker.email_sender import email_deliver, smtp_configured
+from app.worker.sms_sender import sms_configured, sms_deliver
 
 log = logging.getLogger("nudgeiq.worker")
 
@@ -72,8 +73,8 @@ class ScheduledDispatcher:
 
 
 class InlineEmailDispatcher:
-    """Demo only: sends the email right away from the API, with no worker or Redis.
-    Non-email channels are only logged. Failures are logged, never raised."""
+    """Demo only: sends email and SMS right away from the API, with no worker or Redis.
+    Other channels are only logged. Failures are logged, never raised."""
 
     def send(
         self, decision_id: str, customer_id: str, message: RenderedMessage, send_at: datetime
@@ -87,8 +88,10 @@ class InlineEmailDispatcher:
             variant_id=message.variant_id,
             template_id=message.template_id,
         )
-        if message.channel != Channel.EMAIL or not smtp_configured():
-            log.info("SEND (inline, not emailed) decision=%s channel=%s text=%r",
+        email_ready = message.channel == Channel.EMAIL and smtp_configured()
+        sms_ready = message.channel == Channel.SMS and sms_configured()
+        if not (email_ready or sms_ready):
+            log.info("SEND (inline, not sent) decision=%s channel=%s text=%r",
                      decision_id, message.channel, message.text)
             return
         threading.Thread(target=self._deliver, args=(item,), daemon=True).start()
@@ -96,6 +99,9 @@ class InlineEmailDispatcher:
     @staticmethod
     def _deliver(item: ScheduledSend) -> None:
         try:
-            email_deliver(item)
+            if item.channel == Channel.SMS:
+                sms_deliver(item)
+            else:
+                email_deliver(item)
         except Exception:
-            log.exception("inline email failed decision=%s", item.decision_id)
+            log.exception("inline send failed decision=%s", item.decision_id)

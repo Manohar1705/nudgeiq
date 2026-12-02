@@ -20,6 +20,7 @@ from datetime import datetime, timedelta
 from app.models import Channel, JourneyStatus, ScheduledSend
 from app.repository.base import Repository
 from app.worker.email_sender import email_deliver, smtp_configured
+from app.worker.sms_sender import sms_configured, sms_deliver
 
 log = logging.getLogger("nudgeiq.worker")
 
@@ -60,9 +61,11 @@ def log_deliver(send: ScheduledSend) -> None:
 
 
 def channel_deliver(send: ScheduledSend) -> None:
-    """Email goes out for real when SMTP is set up; every other case is only logged."""
+    """Email and SMS go out for real when set up; every other case is only logged."""
     if send.channel == Channel.EMAIL and smtp_configured():
         email_deliver(send)
+    elif send.channel == Channel.SMS and sms_configured():
+        sms_deliver(send)
     else:
         log_deliver(send)
 
