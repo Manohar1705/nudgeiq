@@ -1,6 +1,6 @@
 import type { Channel } from "../../api/types";
 import { useWizard } from "../../wizard/WizardContext";
-import { CHANNEL_LABELS, WEEKDAYS, humanize } from "../../wizard/format";
+import { CHANNEL_LABELS, SELECTABLE_CHANNELS, WEEKDAYS, humanize } from "../../wizard/format";
 
 function toggle<T>(list: T[], item: T): T[] {
   return list.includes(item) ? list.filter((x) => x !== item) : [...list, item];
@@ -27,6 +27,7 @@ export default function OptionsStep() {
   const { config, draft, patch } = useWizard();
   if (!config || !draft) return null;
   const a = config.action_space;
+  const channelOptions = Array.from(new Set<Channel>([...SELECTABLE_CHANNELS, ...a.channels]));
   const timingOptions = Array.from(new Set([...a.timings, ...EXTRA_TIMINGS]));
   const size = draft.levers.length * draft.channels.length * draft.offers.length * draft.timings.length;
   const num = (v: string) => (v === "" ? NaN : Number(v));
@@ -42,7 +43,7 @@ export default function OptionsStep() {
           <Chips options={a.levers} selected={draft.levers} label={humanize} onToggle={(v) => patch({ levers: toggle(draft.levers, v) })} />
           <h3 className="eyebrow">Channels</h3>
           <Chips<Channel>
-            options={a.channels} selected={draft.channels}
+            options={channelOptions} selected={draft.channels}
             label={(c) => CHANNEL_LABELS[c] ?? c}
             onToggle={(v) => patch({ channels: toggle(draft.channels, v) })}
           />

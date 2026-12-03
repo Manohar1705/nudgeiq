@@ -181,9 +181,11 @@ class PostgresRepository:
         with self._lock:
             cur = self._conn.execute(
                 """INSERT INTO engine_customers
-                       (customer_id, cohort_id, cart_value, abandoned_minutes, sms_opt_in, signals)
+                       (customer_id, cohort_id, cart_value, abandoned_minutes, sms_opt_in,
+                        whatsapp_opt_in, signals)
                    SELECT id::text, %s::text, 0, 0,
                           COALESCE(NULLIF(TRIM(phone_number), ''), '') <> '',
+                          COALESCE(NULLIF(TRIM(whatsapp_number), ''), '') <> '',
                           jsonb_build_object('first_name', first_name)
                    FROM customers
                    ON CONFLICT (customer_id) DO UPDATE

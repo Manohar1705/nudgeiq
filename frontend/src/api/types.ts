@@ -1,6 +1,6 @@
 // Mirrors the backend models in app/models/*. Keep in sync by hand.
 
-export type Channel = "push" | "email" | "sms" | "in_app" | "web" | "retargeting";
+export type Channel = "push" | "email" | "sms" | "whatsapp" | "in_app" | "web" | "retargeting";
 
 export type OutcomeType =
   | "order_placed" | "checkout_restarted" | "cart_reopened"
