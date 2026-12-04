@@ -148,7 +148,7 @@
       "refunded": -35,
       "unsubscribed": -20,
       "bought_elsewhere": -15,
-      "ignored": -10
+      "ignored": 0
     }
   },
   "guardrails": {
