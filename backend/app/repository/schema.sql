@@ -366,3 +366,22 @@ BEGIN
             CHECK (channel IN ('push', 'email', 'sms', 'whatsapp', 'in_app', 'web', 'retargeting'));
     END IF;
 END $$;
+
+-- The value is summed from the products' prices, never typed in.
+-- One open cart per customer. 'abandoned' = the abandonment event was sent for it.
+CREATE TABLE IF NOT EXISTS engine_carts (
+    cart_id          BIGSERIAL PRIMARY KEY,
+    customer_id      TEXT NOT NULL,
+    items            JSONB NOT NULL DEFAULT '[]'::jsonb,
+    cart_value       DOUBLE PRECISION NOT NULL DEFAULT 0 CHECK (cart_value >= 0),
+    status           TEXT NOT NULL DEFAULT 'open'
+                     CHECK (status IN ('open', 'abandoned', 'purchased')),
+    last_activity_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+    event_sent_at    TIMESTAMPTZ,
+    decision_id      TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS engine_carts_one_open
+    ON engine_carts (customer_id) WHERE status = 'open';
+CREATE INDEX IF NOT EXISTS engine_carts_status_idx
+    ON engine_carts (status, last_activity_at);

@@ -50,10 +50,8 @@ const AdminDashboard = () => {
   const [promoDescription, setPromoDescription] = useState('');
   const [promoDiscount, setPromoDiscount] = useState('');
 
-  // Cart event state
-  const [eventCustomerId, setEventCustomerId] = useState('');
-  const [eventCartValue, setEventCartValue] = useState('');
-  const [eventMinutes, setEventMinutes] = useState('');
+  // Carts: read-only here. They are built on the Storefront tab; nothing is typed on this page.
+  const [carts, setCarts] = useState<{ cart_id: number; first_name: string | null; last_name: string | null; email: string | null; customer_id: string; cart_value: number; status: string; last_activity_at: string; items: unknown[]; decision_id: string | null }[]>([]);
   const [eventResult, setEventResult] = useState<string | null>(null);
 
   // --- Style Objects ---
@@ -322,36 +320,41 @@ const AdminDashboard = () => {
     }
   };
 
-  // --- Cart event: tells the agent a customer left a cart, then shows what it decided ---
-  const handleSendCartEvent = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError(null);
-    setEventResult(null);
+  // --- Carts: the backend watches them and tells the agent when one has gone idle ---
+  const fetchCarts = async () => {
     try {
-      const response = await fetch('/api/events', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          event_id: `admin-${Date.now()}`,
-          customer_id: eventCustomerId,
-          event_type: 'cart_abandoned',
-          payload: {
-            cart_value: parseFloat(eventCartValue),
-            abandoned_minutes: parseInt(eventMinutes, 10),
-          },
-        }),
-      });
+      const response = await fetch('/api/carts?limit=50');
       if (!response.ok) {
         throw new Error(`HTTP error! status: ${response.status} - ${await response.text()}`);
       }
-      const decision = await response.json();
-      setEventResult(
-        decision.chosen?.channel
-          ? `Nudge chosen: ${decision.chosen.channel}, offer: ${decision.chosen.offer ?? 'none'}. Message: ${decision.message ?? ''}`
-          : `The agent decided to wait (no nudge now). ${(decision.blocked ?? []).slice(0, 3).join('; ')}`
-      );
+      setCarts(await response.json());
     } catch (e) {
-      if (e instanceof Error) setError(`Failed to send cart event: ${e.message}`);
+      if (e instanceof Error) setError(`Failed to fetch carts: ${e.message}`);
+    }
+  };
+
+  useEffect(() => {
+    fetchCarts();
+  }, []);
+
+  // Runs the same check the backend runs on its own timer, so a demo need not wait for it.
+  const handleCheckAbandoned = async () => {
+    setError(null);
+    setEventResult(null);
+    try {
+      const response = await fetch('/api/carts/check-abandoned', { method: 'POST' });
+      if (!response.ok) {
+        throw new Error(`HTTP error! status: ${response.status} - ${await response.text()}`);
+      }
+      const data = await response.json();
+      setEventResult(
+        data.processed.length
+          ? `${data.processed.length} abandoned cart(s) were sent to the agent.`
+          : 'No cart has been idle long enough yet.'
+      );
+      fetchCarts();
+    } catch (e) {
+      if (e instanceof Error) setError(`Failed to check carts: ${e.message}`);
     }
   };
 
@@ -535,20 +538,35 @@ const AdminDashboard = () => {
         </table>
       </div>
       <div style={styleSheet.section}>
-        <h2>Cart Events (input for the agent)</h2>
-        <form onSubmit={handleSendCartEvent} style={styleSheet.form}>
-          <h3>Send Cart Abandoned Event</h3>
-          <select value={eventCustomerId} onChange={(e) => setEventCustomerId(e.target.value)} required style={styleSheet.input}>
-            <option value="">Select customer</option>
-            {customers.map((c) => (
-              <option key={c.id} value={c.id}>{c.first_name} {c.last_name} ({c.email})</option>
-            ))}
-          </select>
-          <input type="number" step="0.01" min="0" value={eventCartValue} onChange={(e) => setEventCartValue(e.target.value)} placeholder="Cart value" required style={styleSheet.input} />
-          <input type="number" step="1" min="0" value={eventMinutes} onChange={(e) => setEventMinutes(e.target.value)} placeholder="Minutes since the cart was abandoned" required style={styleSheet.input} />
-          <button type="submit" style={styleSheet.button}>Send Event</button>
-        </form>
+        <h2>Carts (input for the agent)</h2>
+        <p>Carts come from the Storefront tab. The cart value is the sum of the product prices and the idle time is measured by the system.</p>
+        <button onClick={handleCheckAbandoned} style={styleSheet.button}>Check for abandoned carts now</button>{' '}
+        <button onClick={fetchCarts} style={styleSheet.button}>Refresh</button>
         {eventResult && <p>{eventResult}</p>}
+        <table style={styleSheet.table}>
+          <thead>
+            <tr>
+              <th style={styleSheet.th}>Customer</th>
+              <th style={styleSheet.th}>Items</th>
+              <th style={styleSheet.th}>Cart value</th>
+              <th style={styleSheet.th}>Status</th>
+              <th style={styleSheet.th}>Last activity</th>
+              <th style={styleSheet.th}>Decision</th>
+            </tr>
+          </thead>
+          <tbody>
+            {carts.map((c) => (
+              <tr key={c.cart_id}>
+                <td style={styleSheet.td}>{c.first_name ? `${c.first_name} ${c.last_name ?? ''} (${c.email})` : c.customer_id}</td>
+                <td style={styleSheet.td}>{c.items.length}</td>
+                <td style={styleSheet.td}>${c.cart_value.toFixed(2)}</td>
+                <td style={styleSheet.td}>{c.status}</td>
+                <td style={styleSheet.td}>{new Date(c.last_activity_at).toLocaleString()}</td>
+                <td style={styleSheet.td}>{c.decision_id ?? '-'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       </div>
     </div>
   );

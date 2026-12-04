@@ -197,6 +197,98 @@ class PostgresRepository:
             )
             return cur.rowcount
 
+    # Carts exist only in PostgreSQL (there is no in-memory twin), so they are not part of the
+    # Repository interface. The cart value is always summed here from `products.price`.
+    def add_to_cart(self, customer_id: str, product_id: str, qty: int) -> dict[str, Any]:
+        """Add a product to the customer's open cart (creating it if needed) and return it.
+
+        Raises LookupError when the customer or product does not exist."""
+        with self._lock, self._conn.transaction():
+            if self._conn.execute(
+                "SELECT 1 FROM customers WHERE id = %s::uuid", (customer_id,)
+            ).fetchone() is None:
+                raise LookupError(f"customer not found: {customer_id}")
+            product = self._conn.execute(
+                "SELECT id::text AS id, name, price FROM products WHERE id = %s::uuid",
+                (product_id,),
+            ).fetchone()
+            if product is None:
+                raise LookupError(f"product not found: {product_id}")
+            cart = self._conn.execute(
+                "SELECT cart_id, items FROM engine_carts"
+                " WHERE customer_id = %s AND status = 'open' FOR UPDATE",
+                (customer_id,),
+            ).fetchone()
+            items: list[dict[str, Any]] = list(cart["items"]) if cart else []
+            for item in items:
+                if item["product_id"] == product["id"]:
+                    item["qty"] += qty
+                    break
+            else:
+                items.append(
+                    {
+                        "product_id": product["id"],
+                        "name": product["name"],
+                        "price": float(product["price"]),
+                        "qty": qty,
+                    }
+                )
+            value = round(sum(i["price"] * i["qty"] for i in items), 2)
+            if cart is None:
+                row = self._conn.execute(
+                    "INSERT INTO engine_carts (customer_id, items, cart_value)"
+                    " VALUES (%s, %s, %s) RETURNING *",
+                    (customer_id, Jsonb(items), value),
+                ).fetchone()
+            else:
+                row = self._conn.execute(
+                    "UPDATE engine_carts SET items = %s, cart_value = %s,"
+                    " last_activity_at = now() WHERE cart_id = %s RETURNING *",
+                    (Jsonb(items), value, cart["cart_id"]),
+                ).fetchone()
+            assert row is not None
+            return row
+
+    def get_cart(self, customer_id: str) -> dict[str, Any] | None:
+        """The customer's most recent cart, whatever its status."""
+        return self._one(
+            "SELECT * FROM engine_carts WHERE customer_id = %s ORDER BY cart_id DESC LIMIT 1",
+            (customer_id,),
+        )
+
+    def list_carts(self, limit: int = 50) -> list[dict[str, Any]]:
+        return self._all(
+            """SELECT c.*, cu.first_name, cu.last_name, cu.email
+               FROM engine_carts c LEFT JOIN customers cu ON cu.id::text = c.customer_id
+               ORDER BY c.cart_id DESC LIMIT %s""",
+            (limit,),
+        )
+
+    def mark_cart_purchased(self, customer_id: str) -> int:
+        """The customer bought: close their open or abandoned cart. Returns carts closed."""
+        with self._lock:
+            cur = self._conn.execute(
+                "UPDATE engine_carts SET status = 'purchased', last_activity_at = now()"
+                " WHERE customer_id = %s AND status IN ('open', 'abandoned')",
+                (customer_id,),
+            )
+            return cur.rowcount
+
+    def due_abandoned_carts(self, minutes: int, now: datetime) -> list[dict[str, Any]]:
+        """Open, non-empty carts with no activity for at least `minutes`."""
+        return self._all(
+            "SELECT * FROM engine_carts WHERE status = 'open' AND jsonb_array_length(items) > 0"
+            " AND last_activity_at <= %s - make_interval(mins => %s) ORDER BY cart_id",
+            (now, minutes),
+        )
+
+    def mark_cart_abandoned(self, cart_id: int, decision_id: str | None, now: datetime) -> None:
+        self._run(
+            "UPDATE engine_carts SET status = 'abandoned', event_sent_at = %s, decision_id = %s"
+            " WHERE cart_id = %s",
+            (now, decision_id, cart_id),
+        )
+
     def record_contact(self, customer_id: str, when: datetime) -> None:
         self._run(
             "INSERT INTO contacts (customer_id, contact_at) VALUES (%s, %s)", (customer_id, when)

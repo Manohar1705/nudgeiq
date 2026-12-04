@@ -7,6 +7,7 @@ const TABS = [
   { to: "/live", label: "Live DRL Engine" },
   { to: "/insights", label: "Insights" },
   { to: "/admin", label: "Admin" },
+  { to: "/store", label: "Storefront" },
 ];
 
 export default function Layout() {

@@ -13,6 +13,7 @@ from dotenv import load_dotenv
 load_dotenv()
 
 import os
+from contextlib import asynccontextmanager
 from datetime import datetime
 from typing import Any
 
@@ -23,6 +24,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.agents.state_agent import CustomerNotFoundError
 from app.api.campaigns import create_campaign_router, install_campaign_error_handlers
+from app.api.carts import create_cart_router 
 from app.api.demo import create_demo_router
 from app.api.hardening import install_hardening
 from app.api.hardening import log as app_log
@@ -64,6 +66,7 @@ from app.orchestrator import (
     uplift_by,
     uplift_summary,
 )
+from app.orchestrator.abandonment import AbandonmentWatcher
 from app.orchestrator.dispatch import InlineEmailDispatcher
 from app.repository import (
     InMemoryRepository,
@@ -196,7 +199,27 @@ def create_app(
     runtime = CampaignRuntime(store, service, dispatcher=dispatcher)
     runtime.reload()  # build the live campaign now so a broken one fails at start-up
 
-    app = FastAPI(title="NudgeIQ", version="0.5.0")
+    # PostgreSQL only (carts have no in-memory twin). Set NUDGEIQ_ABANDON_WATCH=0 to
+    # stop the background check; POST /carts/check-abandoned still runs it on demand.
+    watcher: AbandonmentWatcher | None = (
+        AbandonmentWatcher(store, runtime) if isinstance(store, PostgresRepository) else None
+    )
+    watch_on = (os.environ.get("NUDGEIQ_ABANDON_WATCH") or "1").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI):
+        if watcher is not None and watch_on:
+            watcher.start()
+        yield
+        if watcher is not None:
+            watcher.stop()
+
+    app = FastAPI(title="NudgeIQ", version="0.5.0", lifespan=lifespan)
 
     # Allow requests from the frontend development server
     origins = [
@@ -251,6 +274,10 @@ def create_app(
     app.include_router(create_campaign_router(service, runtime, llm_client))
     app.include_router(create_variant_run_router(service, llm_client))
     app.include_router(create_demo_router(runtime, store))
+    
+    # carts. The watcher (created above) turns a cart left idle into an event.
+    if watcher is not None:
+        app.include_router(create_cart_router(store, watcher))
 
     @app.get("/health")
     def health() -> dict[str, Any]:
